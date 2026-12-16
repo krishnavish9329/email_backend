@@ -1,0 +1,187 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Login Payload Encryptor &amp; Tester</title>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/crypto-js/4.2.0/crypto-js.min.js"></script>
+  <style>
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; }
+    body { margin: 0; padding: 24px; background: #0f172a; color: #e2e8f0; }
+    .container { max-width: 720px; margin: 0 auto; background: #1e293b; padding: 24px; border-radius: 12px; border: 1px solid #334155; }
+    h1 { margin: 0 0 8px; font-size: 20px; color: #f8fafc; }
+    p.sub { margin: 0 0 20px; font-size: 13px; color: #94a3b8; }
+    .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+    .field { margin-bottom: 14px; }
+    .field.full { grid-column: 1 / -1; }
+    label { display: block; font-size: 12px; font-weight: 600; color: #cbd5e1; margin-bottom: 6px; }
+    input, textarea {
+      width: 100%; padding: 10px 12px; border-radius: 8px; border: 1px solid #475569;
+      background: #0f172a; color: #f8fafc; font-size: 14px;
+    }
+    textarea { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; resize: vertical; }
+    .actions { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 8px; margin-bottom: 18px; }
+    button {
+      padding: 10px 16px; border: none; border-radius: 8px; font-size: 14px; font-weight: 600;
+      cursor: pointer; transition: opacity 0.15s;
+    }
+    button:hover { opacity: 0.9; }
+    .btn-primary { background: #3b82f6; color: #fff; }
+    .btn-secondary { background: #334155; color: #e2e8f0; }
+    .btn-success { background: #10b981; color: #052e16; }
+    .output-box { margin-top: 12px; }
+    pre {
+      background: #0f172a; border: 1px solid #334155; border-radius: 8px; padding: 12px;
+      overflow-x: auto; font-size: 12px; color: #a7f3d0; margin: 6px 0 0;
+    }
+    .status { font-size: 12px; color: #38bdf8; margin-top: 6px; min-height: 16px; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>Login Credential Encryptor (`loginRequest`)</h1>
+    <p class="sub">Generates CryptoJS AES-256-CBC + PBKDF2 payload compatible with <code>POST /auth/login/jwt</code>.</p>
+
+    <div class="grid">
+      <div class="field">
+        <label for="username">Username</label>
+        <input id="username" type="text" value="john.doe" placeholder="Enter username" />
+      </div>
+      <div class="field">
+        <label for="password">Password</label>
+        <input id="password" type="password" value="StrongPass1!" placeholder="Enter password" />
+      </div>
+      <div class="field">
+        <label for="ipAddress">IP Address</label>
+        <input id="ipAddress" type="text" value="127.0.0.1" placeholder="127.0.0.1" />
+      </div>
+      <div class="field">
+        <label for="passphrase">LOGIN_PASSPHRASE</label>
+        <input id="passphrase" type="text" value="login_key_smpp_key" />
+      </div>
+      <div class="field">
+        <label for="otp">OTP (optional, for 002/003)</label>
+        <input id="otp" type="text" placeholder="6-digit OTP if required" />
+      </div>
+      <div class="field">
+        <label for="apiUrl">Login API URL</label>
+        <input id="apiUrl" type="text" value="http://localhost:4000/auth/login/jwt" />
+      </div>
+    </div>
+
+    <div class="actions">
+      <button class="btn-primary" onclick="generateEncrypted()">1. Generate Encrypted Payload</button>
+      <button class="btn-secondary" onclick="copyText('encryptedParam')">Copy loginRequest</button>
+      <button class="btn-secondary" onclick="copyText('jsonBody')">Copy Postman JSON Body</button>
+      <button class="btn-success" onclick="testLogin()">2. Test Login API</button>
+    </div>
+
+    <div id="status" class="status"></div>
+
+    <div class="field output-box">
+      <label for="encryptedParam">Encrypted <code>loginRequest</code> Parameter</label>
+      <textarea id="encryptedParam" rows="3" readonly placeholder="Click 'Generate Encrypted Payload'"></textarea>
+    </div>
+
+    <div class="field output-box">
+      <label for="jsonBody">Postman JSON Body</label>
+      <textarea id="jsonBody" rows="4" readonly placeholder='{"loginRequest": "..."}'></textarea>
+    </div>
+
+    <div class="output-box">
+      <label>API Response</label>
+      <pre id="apiResponse">No request sent yet.</pre>
+    </div>
+  </div>
+
+  <script>
+    function encryptLoginPayload(payload, passphrase) {
+      const salt = CryptoJS.lib.WordArray.random(16);
+      const iv = CryptoJS.lib.WordArray.random(16);
+      const key = CryptoJS.PBKDF2(passphrase, salt, {
+        keySize: 256 / 32,
+        iterations: 1000,
+        hasher: CryptoJS.algo.SHA1,
+      });
+
+      const encrypted = CryptoJS.AES.encrypt(JSON.stringify(payload), key, {
+        iv: iv,
+        padding: CryptoJS.pad.Pkcs7,
+        mode: CryptoJS.mode.CBC,
+      });
+
+      return (
+        salt.toString(CryptoJS.enc.Hex) +
+        iv.toString(CryptoJS.enc.Hex) +
+        encrypted.ciphertext.toString(CryptoJS.enc.Base64)
+      );
+    }
+
+    function generateEncrypted() {
+      const username = document.getElementById('username').value.trim();
+      const password = document.getElementById('password').value;
+      const ipAddress = document.getElementById('ipAddress').value.trim();
+      const passphrase = document.getElementById('passphrase').value;
+      const otp = document.getElementById('otp').value.trim();
+
+      if (!username || !password || !ipAddress || !passphrase) {
+        setStatus('Please fill username, password, ipAddress, and passphrase.');
+        return null;
+      }
+
+      const encrypted = encryptLoginPayload({ username, password, ipAddress }, passphrase);
+      document.getElementById('encryptedParam').value = encrypted;
+
+      const bodyObj = otp ? { loginRequest: encrypted, otp } : { loginRequest: encrypted };
+      document.getElementById('jsonBody').value = JSON.stringify(bodyObj, null, 2);
+      setStatus('Encrypted loginRequest generated.');
+      return bodyObj;
+    }
+
+    async function testLogin() {
+      const bodyObj = generateEncrypted();
+      if (!bodyObj) return;
+
+      const apiUrl = document.getElementById('apiUrl').value.trim();
+      const responseEl = document.getElementById('apiResponse');
+      responseEl.textContent = 'Sending request...';
+
+      try {
+        const res = await fetch(apiUrl, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          credentials: 'include',
+          body: JSON.stringify(bodyObj),
+        });
+        const customInfo = res.headers.get('X-Custom-Info');
+        const data = await res.json();
+        responseEl.textContent = JSON.stringify(
+          {
+            httpStatus: res.status,
+            xCustomInfo: customInfo || null,
+            body: data,
+          },
+          null,
+          2,
+        );
+      } catch (err) {
+        responseEl.textContent = 'Request failed: ' + err.message;
+      }
+    }
+
+    async function copyText(id) {
+      const val = document.getElementById(id).value;
+      if (!val) {
+        setStatus('Nothing to copy. Generate first.');
+        return;
+      }
+      await navigator.clipboard.writeText(val);
+      setStatus('Copied ' + id + ' to clipboard.');
+    }
+
+    function setStatus(msg) {
+      document.getElementById('status').textContent = msg;
+    }
+  </script>
+</body>
+</html>

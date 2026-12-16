@@ -1,0 +1,691 @@
+{
+  "info": {
+    "_postman_id": "b7c4e120-9a3f-4d1e-8b2a-100000000001",
+    "name": "Email Client Backend - Auth & Health API",
+    "description": "Complete Postman collection for the Email Client Backend (Registration + Encrypted Login + Session Management).\n\n### Flow Overview\n1. **Health Check**: Verify server (`GET /health`) and Neon PostgreSQL (`GET /ready`).\n2. **Registration Flow (5 Steps)**:\n   - **1.1 Start Registration**: Submits `username`, `email`, `mobile`. Check Mailpit (`http://localhost:8025`) or your email for the verification link containing `?token=...`, then set `regToken`.\n   - **1.2 Resend Link** *(optional)*: Re-sends the verification link.\n   - **1.3 Verify Link**: Validates `regToken` and returns prefill profile data.\n   - **1.4 Submit Profile**: Saves `firstName`, `middleName`, `lastName`, validates `email`, and sends a 6-digit OTP to the email.\n   - **1.5 Verify OTP**: Verifies the 6-digit OTP (max 5 attempts, 10m TTL).\n   - **1.6 Set Password**: Sets password (min 8 chars, 1 uppercase, 1 number, 1 special char) and creates the User.\n3. **Login & Session Flow**:\n   - **2.1 Login (Encrypted Payload)**: Pre-request script automatically encrypts `{ username, password, ipAddress }` with CryptoJS (`PBKDF2` + `AES-256-CBC`) into `loginRequest`. On success, `accessToken` is saved automatically and `refreshToken` is stored in an `httpOnly` cookie.\n   - **X-Custom-Info Header Codes**:\n     - `001`: Device approval required (unknown/unapproved IP).\n     - `002`: Login OTP required (2FA enabled).\n     - `003`: Login OTP required (account unverified).\n     - `403`: Account expired.\n   - **2.3 Me**: Calls `GET /auth/me` with `Bearer {{accessToken}}`.\n   - **2.4 Refresh**: Rotates the `httpOnly` refresh token cookie and issues a new `accessToken`.\n   - **2.5 Approve Device (Admin)**: Approves a user's IP address (`ADMIN` role required).\n   - **2.6 Logout**: Revokes the refresh token and clears the cookie.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "baseUrl", "value": "http://localhost:4000", "type": "string" },
+    { "key": "regToken", "value": "", "type": "string" },
+    { "key": "regUsername", "value": "john.doe", "type": "string" },
+    { "key": "regEmail", "value": "john.doe@example.com", "type": "string" },
+    { "key": "regMobile", "value": "9876543210", "type": "string" },
+    { "key": "regOtp", "value": "123456", "type": "string" },
+    { "key": "loginPassphrase", "value": "login_key_smpp_key", "type": "string" },
+    { "key": "loginPassword", "value": "StrongPass1!", "type": "string" },
+    { "key": "loginIpAddress", "value": "127.0.0.1", "type": "string" },
+    { "key": "loginRequest", "value": "", "type": "string" },
+    { "key": "accessToken", "value": "", "type": "string" },
+    { "key": "providerSlug", "value": "gmail", "type": "string" },
+    { "key": "providerId", "value": "", "type": "string" },
+    { "key": "mailboxId", "value": "", "type": "string" },
+    { "key": "mailboxEmail", "value": "your.account@gmail.com", "type": "string" },
+    { "key": "mailboxAppPassword", "value": "xxxx xxxx xxxx xxxx", "type": "string" },
+    { "key": "emailId", "value": "", "type": "string" }
+  ],
+  "item": [
+    {
+      "name": "0. Health & Readiness",
+      "description": "Liveness and PostgreSQL database readiness probes.",
+      "item": [
+        {
+          "name": "0.1 Health Check",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/health",
+              "host": ["{{baseUrl}}"],
+              "path": ["health"]
+            },
+            "description": "Returns `{ success: true, data: { status: 'ok' } }` when the API server is running."
+          }
+        },
+        {
+          "name": "0.2 Readiness Check (DB)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/ready",
+              "host": ["{{baseUrl}}"],
+              "path": ["ready"]
+            },
+            "description": "Runs `SELECT 1` against PostgreSQL and returns `{ status: 'ready', database: 'connected' }`."
+          }
+        }
+      ]
+    },
+    {
+      "name": "1. Registration Flow",
+      "description": "Multi-step user registration flow. User record is created only in the final step (`1.6 Set Password`).",
+      "item": [
+        {
+          "name": "1.1 Start Registration",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"username\": \"{{regUsername}}\",\n  \"email\": \"{{regEmail}}\",\n  \"mobile\": \"{{regMobile}}\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/auth/register/start",
+              "host": ["{{baseUrl}}"],
+              "path": ["auth", "register", "start"]
+            },
+            "description": "Step 1: Validates `username` (3-30 chars `[a-zA-Z0-9_.]`), `email`, and Indian `mobile` (`/^[6-9]\\d{9}$/`). Generates a 32-byte token (stored as SHA-256 hash, 30m TTL) and emails the link `{FRONTEND_URL}/register/complete?token=...`. Returns a generic anti-enumeration message.\n\n**Next**: Copy the `token` from the email (Mailpit at `http://localhost:8025`) into the `regToken` collection variable."
+          }
+        },
+        {
+          "name": "1.2 Resend Registration Link",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{regEmail}}\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/auth/register/resend-link",
+              "host": ["{{baseUrl}}"],
+              "path": ["auth", "register", "resend-link"]
+            },
+            "description": "Optional: Generates a new verification link token if an incomplete registration exists for the email. Always returns a generic anti-enumeration response."
+          }
+        },
+        {
+          "name": "1.3 Verify Registration Link",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"token\": \"{{regToken}}\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/auth/register/verify-link",
+              "host": ["{{baseUrl}}"],
+              "path": ["auth", "register", "verify-link"]
+            },
+            "description": "Step 2: Validates `regToken` (exists, not expired, not completed), transitions status to `LINK_VERIFIED`, and returns `{ email, username, mobile }` for frontend form prefilling."
+          }
+        },
+        {
+          "name": "1.4 Submit Profile & Send OTP",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"token\": \"{{regToken}}\",\n  \"firstName\": \"John\",\n  \"middleName\": \"M\",\n  \"lastName\": \"Doe\",\n  \"email\": \"{{regEmail}}\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/auth/register/profile",
+              "host": ["{{baseUrl}}"],
+              "path": ["auth", "register", "profile"]
+            },
+            "description": "Step 3: Verifies `email` matches Step 1 (case-insensitive), saves names, generates a 6-digit OTP (SHA-256 hashed, 10m TTL, 60s resend cooldown), sets status to `OTP_SENT`, and emails the OTP.\n\n**Next**: Copy the 6-digit OTP from the email into `regOtp`."
+          }
+        },
+        {
+          "name": "1.5 Verify Registration OTP",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"token\": \"{{regToken}}\",\n  \"otp\": \"{{regOtp}}\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/auth/register/verify-otp",
+              "host": ["{{baseUrl}}"],
+              "path": ["auth", "register", "verify-otp"]
+            },
+            "description": "Step 4: Validates the 6-digit OTP (max 5 attempts, rejects expired OTP), clears the OTP hash on success, and transitions status to `OTP_VERIFIED`."
+          }
+        },
+        {
+          "name": "1.6 Set Password & Complete",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"token\": \"{{regToken}}\",\n  \"password\": \"{{loginPassword}}\",\n  \"confirmPassword\": \"{{loginPassword}}\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/auth/register/set-password",
+              "host": ["{{baseUrl}}"],
+              "path": ["auth", "register", "set-password"]
+            },
+            "description": "Step 5: Validates password policy (min 8 chars, 1 uppercase, 1 number, 1 special char) and `password === confirmPassword`. Hashes with bcrypt (cost 12), creates the `users` row, and marks `registrations` `COMPLETED` inside a single PostgreSQL transaction."
+          }
+        }
+      ]
+    },
+    {
+      "name": "2. Login & Session Flow",
+      "description": "Encrypted login, JWT access tokens, rotating refresh token cookies, device approval, and logout.",
+      "item": [
+        {
+          "name": "2.1 Login (Encrypted Payload)",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const CryptoJS = require('crypto-js');",
+                  "const passphrase = pm.collectionVariables.get('loginPassphrase') || 'login_key_smpp_key';",
+                  "const payload = {",
+                  "  username: pm.collectionVariables.get('regUsername'),",
+                  "  password: pm.collectionVariables.get('loginPassword'),",
+                  "  ipAddress: pm.collectionVariables.get('loginIpAddress') || '127.0.0.1'",
+                  "};",
+                  "const salt = CryptoJS.lib.WordArray.random(16);",
+                  "const iv = CryptoJS.lib.WordArray.random(16);",
+                  "const key = CryptoJS.PBKDF2(passphrase, salt, {",
+                  "  keySize: 256 / 32,",
+                  "  iterations: 1000,",
+                  "  hasher: CryptoJS.algo.SHA1",
+                  "});",
+                  "const encrypted = CryptoJS.AES.encrypt(JSON.stringify(payload), key, {",
+                  "  iv: iv,",
+                  "  padding: CryptoJS.pad.Pkcs7,",
+                  "  mode: CryptoJS.mode.CBC",
+                  "});",
+                  "const loginRequest = salt.toString(CryptoJS.enc.Hex) + iv.toString(CryptoJS.enc.Hex) + encrypted.ciphertext.toString(CryptoJS.enc.Base64);",
+                  "pm.collectionVariables.set('loginRequest', loginRequest);"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const customInfo = pm.response.headers.get('X-Custom-Info');",
+                  "if (customInfo) {",
+                  "  console.log('X-Custom-Info:', customInfo);",
+                  "}",
+                  "if (pm.response.code === 200) {",
+                  "  const json = pm.response.json();",
+                  "  if (json.data && json.data.accessToken) {",
+                  "    pm.collectionVariables.set('accessToken', json.data.accessToken);",
+                  "  }",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"loginRequest\": \"{{loginRequest}}\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/auth/login/jwt",
+              "host": ["{{baseUrl}}"],
+              "path": ["auth", "login", "jwt"]
+            },
+            "description": "Decrypts `loginRequest` (`{ username, password, ipAddress }`), checks lockout, expiry (`X-Custom-Info: 403`), device approval (`X-Custom-Info: 001`), and OTP (`X-Custom-Info: 002`/`003`).\n\n- **Pre-request script** automatically encrypts `regUsername`, `loginPassword`, `loginIpAddress` into `{{loginRequest}}`.\n- **Test script** automatically saves `accessToken` into `{{accessToken}}`.\n- If OTP is required (`002`/`003`), include `\"otp\": \"123456\"` in the JSON body."
+          }
+        },
+        {
+          "name": "2.2 Login Alias (/login/jwt)",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const CryptoJS = require('crypto-js');",
+                  "const passphrase = pm.collectionVariables.get('loginPassphrase') || 'login_key_smpp_key';",
+                  "const payload = {",
+                  "  username: pm.collectionVariables.get('regUsername'),",
+                  "  password: pm.collectionVariables.get('loginPassword'),",
+                  "  ipAddress: pm.collectionVariables.get('loginIpAddress') || '127.0.0.1'",
+                  "};",
+                  "const salt = CryptoJS.lib.WordArray.random(16);",
+                  "const iv = CryptoJS.lib.WordArray.random(16);",
+                  "const key = CryptoJS.PBKDF2(passphrase, salt, {",
+                  "  keySize: 256 / 32,",
+                  "  iterations: 1000,",
+                  "  hasher: CryptoJS.algo.SHA1",
+                  "});",
+                  "const encrypted = CryptoJS.AES.encrypt(JSON.stringify(payload), key, {",
+                  "  iv: iv,",
+                  "  padding: CryptoJS.pad.Pkcs7,",
+                  "  mode: CryptoJS.mode.CBC",
+                  "});",
+                  "const loginRequest = salt.toString(CryptoJS.enc.Hex) + iv.toString(CryptoJS.enc.Hex) + encrypted.ciphertext.toString(CryptoJS.enc.Base64);",
+                  "pm.collectionVariables.set('loginRequest', loginRequest);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"loginRequest\": \"{{loginRequest}}\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/login/jwt",
+              "host": ["{{baseUrl}}"],
+              "path": ["login", "jwt"]
+            },
+            "description": "Backward-compatible alias for `POST /auth/login/jwt`."
+          }
+        },
+        {
+          "name": "2.3 Get Current User (Me)",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{accessToken}}" }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/auth/me",
+              "host": ["{{baseUrl}}"],
+              "path": ["auth", "me"]
+            },
+            "description": "Returns `{ id, username, roles }` for the authenticated user using the JWT Bearer token."
+          }
+        },
+        {
+          "name": "2.4 Refresh Access Token",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code === 200) {",
+                  "  const json = pm.response.json();",
+                  "  if (json.data && json.data.accessToken) {",
+                  "    pm.collectionVariables.set('accessToken', json.data.accessToken);",
+                  "  }",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/auth/refresh",
+              "host": ["{{baseUrl}}"],
+              "path": ["auth", "refresh"]
+            },
+            "description": "Reads the `refreshToken` httpOnly cookie, rotates it in the database (detecting reuse and revoking the token family if reused), sets a new cookie, and returns a new `accessToken`."
+          }
+        },
+        {
+          "name": "2.5 Approve Device (Admin)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{accessToken}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"username\": \"{{regUsername}}\",\n  \"ipAddress\": \"{{loginIpAddress}}\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/auth/devices/approve",
+              "host": ["{{baseUrl}}"],
+              "path": ["auth", "devices", "approve"]
+            },
+            "description": "Admin-only endpoint (`Role.ADMIN`) to approve a user's device IP address so subsequent logins from that IP succeed instead of returning `X-Custom-Info: 001`."
+          }
+        },
+        {
+          "name": "2.6 Logout",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/auth/logout",
+              "host": ["{{baseUrl}}"],
+              "path": ["auth", "logout"]
+            },
+            "description": "Revokes the current `refreshToken` from the httpOnly cookie and clears the cookie."
+          }
+        }
+      ]
+    },
+    {
+      "name": "3. Providers",
+      "description": "Email provider configuration endpoints. User endpoints require JWT; Admin endpoints require `ADMIN` role.",
+      "item": [
+        {
+          "name": "3.1 List Active Providers",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{accessToken}}" }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/providers",
+              "host": ["{{baseUrl}}"],
+              "path": ["providers"]
+            },
+            "description": "Returns active providers with safe fields only (`id`, `slug`, `name`, `logoUrl`, `helpUrl`, `authType`, `supportedProtocols`, `requiredInputs`). Never exposes host/port."
+          }
+        },
+        {
+          "name": "3.2 Resolve Provider by Email",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{accessToken}}" }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/providers/resolve?email=user@gmail.com",
+              "host": ["{{baseUrl}}"],
+              "path": ["providers", "resolve"],
+              "query": [
+                { "key": "email", "value": "user@gmail.com" }
+              ]
+            },
+            "description": "Resolves an active provider by the email address domain (e.g. `gmail.com`, `googlemail.com`) and returns safe fields only."
+          }
+        },
+        {
+          "name": "3.3 Get Provider by Slug",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{accessToken}}" }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/providers/{{providerSlug}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["providers", "{{providerSlug}}"]
+            },
+            "description": "Returns a single active provider by slug with safe fields only."
+          }
+        },
+        {
+          "name": "3.4 Create Provider",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{accessToken}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"slug\": \"outlook\",\n  \"name\": \"Outlook\",\n  \"isActive\": true,\n  \"authType\": \"APP_PASSWORD\",\n  \"supportedProtocols\": [\"IMAP\"],\n  \"imapHost\": \"outlook.office365.com\",\n  \"imapPort\": 993,\n  \"imapSecurity\": \"SSL\",\n  \"smtpHost\": \"smtp.office365.com\",\n  \"smtpPort\": 587,\n  \"smtpSecurity\": \"STARTTLS\",\n  \"domains\": [\"outlook.com\", \"hotmail.com\"]\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/providers",
+              "host": ["{{baseUrl}}"],
+              "path": ["providers"]
+            },
+            "description": "Authenticated endpoint (User or Admin) to create a new email provider. Validates all hosts against SSRF (including DNS resolution)."
+          }
+        },
+        {
+          "name": "3.5 Update Provider (Admin)",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{accessToken}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Gmail\",\n  \"isActive\": true\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/providers/{{providerId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["providers", "{{providerId}}"]
+            },
+            "description": "Admin-only endpoint (`Role.ADMIN`) to update an existing provider by ID. Validates any updated hosts against SSRF."
+          }
+        },
+        {
+          "name": "3.6 Soft Delete Provider (Admin)",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{accessToken}}" }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/providers/{{providerId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["providers", "{{providerId}}"]
+            },
+            "description": "Admin-only endpoint (`Role.ADMIN`) to soft-delete a provider (`isActive = false`)."
+          }
+        }
+      ]
+    },
+    {
+      "name": "4. Mailboxes",
+      "description": "Connect, verify (IMAP + SMTP), list, update, and delete user mailboxes (JWT required).",
+      "item": [
+        {
+          "name": "4.1 Connect Mailbox (Gmail)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const json = pm.response.json();",
+                  "if (json && json.success && json.data && json.data.id) {",
+                  "  pm.collectionVariables.set('mailboxId', json.data.id);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{accessToken}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"providerSlug\": \"gmail\",\n  \"emailAddress\": \"{{mailboxEmail}}\",\n  \"appPassword\": \"{{mailboxAppPassword}}\",\n  \"displayName\": \"My Gmail\",\n  \"label\": \"Personal\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/mailboxes",
+              "host": ["{{baseUrl}}"],
+              "path": ["mailboxes"]
+            },
+            "description": "Connects a Gmail mailbox in PENDING status. Encrypts appPassword with AES-256-GCM (AAD = mailboxId) and enforces MAX_MAILBOXES_PER_USER."
+          }
+        },
+        {
+          "name": "4.2 Verify Mailbox (IMAP + SMTP)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{accessToken}}" }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/mailboxes/{{mailboxId}}/verify",
+              "host": ["{{baseUrl}}"],
+              "path": ["mailboxes", "{{mailboxId}}", "verify"]
+            },
+            "description": "Rate-limited endpoint that verifies IMAP and SMTP login using ProviderService connection config. Sets status to VERIFIED or FAILED with a safe error message."
+          }
+        },
+        {
+          "name": "4.3 List Mailboxes",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{accessToken}}" }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/mailboxes",
+              "host": ["{{baseUrl}}"],
+              "path": ["mailboxes"]
+            },
+            "description": "Lists all mailboxes owned by the authenticated user (safe fields only, never credentials)."
+          }
+        },
+        {
+          "name": "4.4 Update Mailbox",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{accessToken}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"displayName\": \"Work Gmail\",\n  \"label\": \"Work\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/mailboxes/{{mailboxId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["mailboxes", "{{mailboxId}}"]
+            },
+            "description": "Updates displayName, label, or replaces appPassword (replacing appPassword resets status to PENDING)."
+          }
+        },
+        {
+          "name": "4.5 Delete Mailbox",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{accessToken}}" }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/mailboxes/{{mailboxId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["mailboxes", "{{mailboxId}}"]
+            },
+            "description": "Deletes a mailbox and cascades all stored emails and attachment metadata."
+          }
+        }
+      ]
+    },
+    {
+      "name": "5. Emails (Inbox API)",
+      "description": "Cursor-paginated inbox listing, sanitized email detail, read/starred updates, and soft delete (JWT required).",
+      "item": [
+        {
+          "name": "5.1 List Mailbox Emails (Paginated)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const json = pm.response.json();",
+                  "if (json && json.success && json.data && Array.isArray(json.data.items) && json.data.items.length > 0) {",
+                  "  pm.collectionVariables.set('emailId', json.data.items[0].id);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{accessToken}}" }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/mailboxes/{{mailboxId}}/emails?limit=25&folder=INBOX",
+              "host": ["{{baseUrl}}"],
+              "path": ["mailboxes", "{{mailboxId}}", "emails"],
+              "query": [
+                { "key": "limit", "value": "25" },
+                { "key": "folder", "value": "INBOX" },
+                { "key": "unread", "value": "true", "disabled": true },
+                { "key": "q", "value": "invoice", "disabled": true },
+                { "key": "cursor", "value": "", "disabled": true }
+              ]
+            },
+            "description": "Returns cursor-paginated email list (without full bodies). Supports folder, unread, q search, limit, and cursor."
+          }
+        },
+        {
+          "name": "5.2 Get Email Detail (Sanitized)",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{accessToken}}" }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/emails/{{emailId}}?blockRemoteImages=false",
+              "host": ["{{baseUrl}}"],
+              "path": ["emails", "{{emailId}}"],
+              "query": [
+                { "key": "blockRemoteImages", "value": "false" }
+              ]
+            },
+            "description": "Returns full email with sanitized bodyHtml (strips scripts, event handlers, iframes, forms, javascript: URLs) and attachment metadata."
+          }
+        },
+        {
+          "name": "5.3 Update Email Flags",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{accessToken}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"isRead\": true,\n  \"isStarred\": true\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/emails/{{emailId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["emails", "{{emailId}}"]
+            },
+            "description": "Updates isRead and/or isStarred flags on an email."
+          }
+        },
+        {
+          "name": "5.4 Soft Delete Email",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{accessToken}}" }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/emails/{{emailId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["emails", "{{emailId}}"]
+            },
+            "description": "Soft-deletes an email locally (sets is_deleted = true)."
+          }
+        }
+      ]
+    }
+  ]
+}
