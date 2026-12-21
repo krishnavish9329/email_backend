@@ -96,16 +96,11 @@ export class LoginService {
     }
 
     const device = await this.loginRepo.findDevice(user.id, ipAddress);
-    if (!device || !device.isApproved) {
-      await this.loginRepo.upsertDevice(user.id, ipAddress, userAgent, false);
-      throw new LoginChallengeError(
-        'Device access approval required',
-        403,
-        ErrorCode.DEVICE_APPROVAL_REQUIRED,
-        CustomInfoCode.DEVICE_APPROVAL_REQUIRED,
-      );
+    if (!device) {
+      await this.loginRepo.upsertDevice(user.id, ipAddress, userAgent, true);
+    } else {
+      await this.loginRepo.touchDevice(device.id);
     }
-    await this.loginRepo.touchDevice(device.id);
 
     if (!user.isVerified || user.requireOtp) {
       const customInfo = !user.isVerified

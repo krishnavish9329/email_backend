@@ -119,18 +119,25 @@ describe('LoginService', () => {
     expect(loginRepo.createRefreshToken).toHaveBeenCalledTimes(1);
   });
 
-  it('throws 001 DEVICE_APPROVAL_REQUIRED for unknown or unapproved device', async () => {
+  it('auto-approves a new IP/device and logs in successfully', async () => {
     loginRepo.findUserByUsername.mockResolvedValue(baseUser);
     loginRepo.findDevice.mockResolvedValue(null);
+    loginRepo.createRefreshToken.mockResolvedValue({
+      id: 'rt-2',
+      userId: 'user-1',
+      tokenHash: 'hash',
+      familyId: 'fam-2',
+      expiresAt: new Date(Date.now() + 10000),
+      revokedAt: null,
+      replacedByTokenId: null,
+      createdAt: new Date(),
+    });
 
-    try {
-      await service.login(makeEncryptedLogin({ ipAddress: '10.0.0.5' }));
-      fail('Expected LoginChallengeError');
-    } catch (err) {
-      expect(err).toBeInstanceOf(LoginChallengeError);
-      expect((err as LoginChallengeError).customInfo).toBe(CustomInfoCode.DEVICE_APPROVAL_REQUIRED);
-      expect((err as LoginChallengeError).code).toBe(ErrorCode.DEVICE_APPROVAL_REQUIRED);
-    }
+    const result = await service.login(makeEncryptedLogin({ ipAddress: '10.0.0.5' }));
+
+    expect(result.id).toBe('user-1');
+    expect(result.accessToken).toBeTruthy();
+    expect(loginRepo.upsertDevice).toHaveBeenCalledWith('user-1', '10.0.0.5', null, true);
   });
 
   it('throws 002 LOGIN_OTP_REQUIRED when requireOtp is true and no OTP provided', async () => {
