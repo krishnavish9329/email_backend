@@ -128,3 +128,10 @@ export interface SaveManyEmailsResult {
   insertedCount: number;
   skippedCount: number;
 }
+
+export interface FolderCountDto {
+  folder: string;
+  total: number;
+  unread: number;
+  read: number;
+}

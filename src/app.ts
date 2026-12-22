@@ -40,6 +40,9 @@ import { EmailController } from './modules/email/email.controller';
 import { PgEmailRepository } from './modules/email/email.repository';
 import { createEmailRouter } from './modules/email/email.routes';
 import { EmailService } from './modules/email/email.service';
+import { SyncController } from './modules/sync/sync.controller';
+import { createSyncRouter } from './modules/sync/sync.routes';
+import { SyncService } from './modules/sync/sync.service';
 
 export function createApp(): Express {
   const app = express();
@@ -60,6 +63,23 @@ export function createApp(): Express {
     pinoHttp({
       logger,
       customProps: (req) => ({ requestId: req.requestId }),
+      serializers: {
+        req: (req) => ({
+          method: req.method,
+          url: req.url,
+        }),
+        res: (res) => ({
+          statusCode: res.statusCode,
+        }),
+        err: (err) =>
+          err.message?.startsWith('failed with status code')
+            ? undefined
+            : { type: err.name, message: err.message },
+      },
+      customSuccessMessage: (req, res, responseTime) =>
+        `${req.method} ${req.url} -> ${res.statusCode} (${Math.round(responseTime)}ms)`,
+      customErrorMessage: (req, res, err) =>
+        `${req.method} ${req.url} -> ${res.statusCode}: ${err.message}`,
     }),
   );
   app.use(generalRateLimiter);
@@ -112,6 +132,12 @@ export function createApp(): Express {
   const emailController = new EmailController(emailService);
   const emailRouter = createEmailRouter(emailController, tokenService);
   app.use('/', emailRouter);
+
+  // Dependency wiring for Sync module
+  const syncService = new SyncService(mailboxService, providerService, emailService);
+  const syncController = new SyncController(syncService);
+  const syncRouter = createSyncRouter(syncController, tokenService);
+  app.use('/', syncRouter);
 
   // Backward-compatible alias for login endpoint
   app.post(

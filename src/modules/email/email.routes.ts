@@ -28,6 +28,12 @@ export function createEmailRouter(
   );
 
   router.get(
+    '/mailboxes/:id/folders',
+    validate({ params: mailboxEmailsParamsSchema }),
+    asyncHandler(emailController.listFolders),
+  );
+
+  router.get(
     '/emails/:id',
     validate({ params: emailIdParamsSchema, query: getEmailQuerySchema }),
     asyncHandler(emailController.getById),

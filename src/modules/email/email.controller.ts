@@ -14,6 +14,13 @@ export class EmailController {
     sendSuccess(res, result);
   };
 
+  listFolders = async (req: Request, res: Response): Promise<void> => {
+    const userId = req.user!.id;
+    const { id: mailboxId } = req.params as { id: string };
+    const folders = await this.emailService.getFolderCounts(userId, mailboxId);
+    sendSuccess(res, folders);
+  };
+
   getById = async (req: Request, res: Response): Promise<void> => {
     const userId = req.user!.id;
     const { id } = req.params as { id: string };

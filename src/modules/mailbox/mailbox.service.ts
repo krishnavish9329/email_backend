@@ -336,4 +336,16 @@ export class MailboxService {
     const records = await this.mailboxRepo.findVerified();
     return records.map(toSafeMailboxDto);
   }
+
+  /**
+   * Internal service method (no HTTP route) for sync module.
+   * Updates lastSyncAt timestamp and clears lastError after a successful sync.
+   */
+  async markSynced(mailboxId: string): Promise<SafeMailboxDto> {
+    const updated = await this.mailboxRepo.updateLastSyncAt(mailboxId);
+    if (!updated) {
+      throw AppError.notFound('Mailbox not found', ErrorCode.MAILBOX_NOT_FOUND);
+    }
+    return toSafeMailboxDto(updated);
+  }
 }

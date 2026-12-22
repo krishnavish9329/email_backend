@@ -90,6 +90,19 @@ function createInMemoryMailboxRepo(): IMailboxRepository {
       store.set(id, updated);
       return updated;
     },
+    async updateLastSyncAt(id) {
+      const found = store.get(id);
+      if (!found) return null;
+      const now = new Date();
+      const updated: MailboxRecord = {
+        ...found,
+        lastSyncAt: now,
+        lastError: null,
+        updatedAt: now,
+      };
+      store.set(id, updated);
+      return updated;
+    },
     async deleteByIdAndUserId(id, userId) {
       const found = store.get(id);
       if (!found || found.userId !== userId) return false;

@@ -5,6 +5,7 @@ import {
   EmailCursor,
   EmailListItemDto,
   EmailRecord,
+  FolderCountDto,
   SaveEmailResult,
   SaveManyEmailsResult,
   SaveParsedEmailInput,
@@ -32,6 +33,8 @@ export interface IEmailRepository {
   findAttachmentsByEmailId(emailId: string): Promise<AttachmentRecord[]>;
   updateFlags(id: string, input: UpdateEmailFlagsInput): Promise<EmailListItemDto | null>;
   softDelete(id: string): Promise<boolean>;
+  getFolderCounts(mailboxId: string): Promise<FolderCountDto[]>;
+  getMaxUid(mailboxId: string, folder: string): Promise<number>;
 }
 
 interface EmailListRow {
@@ -333,5 +336,36 @@ export class PgEmailRepository implements IEmailRepository {
       [id],
     );
     return (result.rowCount ?? 0) > 0;
+  }
+
+  async getFolderCounts(mailboxId: string): Promise<FolderCountDto[]> {
+    const result = await this.pool.query<{
+      folder: string;
+      total: number;
+      unread: number;
+      read: number;
+    }>(
+      `SELECT
+         folder,
+         COUNT(*)::int AS total,
+         COUNT(*) FILTER (WHERE is_read = FALSE)::int AS unread,
+         COUNT(*) FILTER (WHERE is_read = TRUE)::int AS read
+       FROM emails
+       WHERE mailbox_id = $1 AND is_deleted = FALSE
+       GROUP BY folder
+       ORDER BY folder ASC`,
+      [mailboxId],
+    );
+    return result.rows;
+  }
+
+  async getMaxUid(mailboxId: string, folder: string): Promise<number> {
+    const result = await this.pool.query<{ max_uid: number | null }>(
+      `SELECT MAX(uid)::int AS max_uid
+       FROM emails
+       WHERE mailbox_id = $1 AND folder = $2`,
+      [mailboxId, folder],
+    );
+    return result.rows[0]?.max_uid ?? 0;
   }
 }

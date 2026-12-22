@@ -166,6 +166,27 @@ function createInMemoryEmailRepo(): IEmailRepository {
       emails.set(id, { ...found, isDeleted: true });
       return true;
     },
+    async getFolderCounts(mailboxId) {
+      const map = new Map<string, { folder: string; total: number; unread: number; read: number }>();
+      for (const e of emails.values()) {
+        if (e.mailboxId !== mailboxId || e.isDeleted) continue;
+        const entry = map.get(e.folder) ?? { folder: e.folder, total: 0, unread: 0, read: 0 };
+        entry.total += 1;
+        if (e.isRead) entry.read += 1;
+        else entry.unread += 1;
+        map.set(e.folder, entry);
+      }
+      return Array.from(map.values()).sort((a, b) => a.folder.localeCompare(b.folder));
+    },
+    async getMaxUid(mailboxId, folder) {
+      let max = 0;
+      for (const e of emails.values()) {
+        if (e.mailboxId === mailboxId && e.folder === folder && e.uid > max) {
+          max = e.uid;
+        }
+      }
+      return max;
+    },
   };
 }
 
@@ -348,5 +369,27 @@ describe('EmailService', () => {
       statusCode: 404,
       code: ErrorCode.MAILBOX_NOT_FOUND,
     });
+  });
+
+  it('returns folder-wise total, unread, and read counts excluding soft-deleted emails', async () => {
+    const repo = createInMemoryEmailRepo();
+    const service = new EmailService(repo, createMailboxServiceMock());
+
+    const deleted = await service.saveParsedEmail(makeSampleInput(1, { folder: 'INBOX', isRead: false }));
+    await service.saveMany([
+      makeSampleInput(2, { folder: 'INBOX', isRead: false }),
+      makeSampleInput(3, { folder: 'INBOX', isRead: true }),
+      makeSampleInput(1, { folder: 'SPAM', isRead: false }),
+      makeSampleInput(1, { folder: 'SENT', isRead: true }),
+    ]);
+    await service.softDeleteEmail(userA, deleted.emailId!);
+
+    const counts = await service.getFolderCounts(userA, mailboxA);
+    expect(counts).toEqual([
+      { folder: 'INBOX', total: 2, unread: 1, read: 1 },
+      { folder: 'SENT', total: 1, unread: 0, read: 1 },
+      { folder: 'SPAM', total: 1, unread: 1, read: 0 },
+    ]);
+    expect(await service.getMaxUid(mailboxA, 'INBOX')).toBe(3);
   });
 });

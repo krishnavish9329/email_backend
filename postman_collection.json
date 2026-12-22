@@ -589,13 +589,48 @@
             },
             "description": "Deletes a mailbox and cascades all stored emails and attachment metadata."
           }
+        },
+        {
+          "name": "4.6 Sync Mailbox Emails (IMAP)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{accessToken}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"folders\": [\"INBOX\", \"SENT\", \"SPAM\", \"TRASH\"],\n  \"limit\": 25\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/mailboxes/{{mailboxId}}/sync",
+              "host": ["{{baseUrl}}"],
+              "path": ["mailboxes", "{{mailboxId}}", "sync"]
+            },
+            "description": "Fetches emails from Gmail via IMAP for verified mailboxes using incremental UID tracking and saves them idempotently."
+          }
         }
       ]
     },
     {
       "name": "5. Emails (Inbox API)",
-      "description": "Cursor-paginated inbox listing, sanitized email detail, read/starred updates, and soft delete (JWT required).",
+      "description": "Folder counts, cursor-paginated inbox listing, sanitized email detail, read/starred updates, and soft delete (JWT required).",
       "item": [
+        {
+          "name": "5.0 List Mailbox Folder Counts",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{accessToken}}" }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/mailboxes/{{mailboxId}}/folders",
+              "host": ["{{baseUrl}}"],
+              "path": ["mailboxes", "{{mailboxId}}", "folders"]
+            },
+            "description": "Returns folder-wise total, unread, and read counts (INBOX, SENT, SPAM, TRASH) for the sidebar."
+          }
+        },
         {
           "name": "5.1 List Mailbox Emails (Paginated)",
           "event": [

@@ -8,6 +8,7 @@ import {
   EmailCursor,
   EmailDetailDto,
   EmailListItemDto,
+  FolderCountDto,
   ListEmailsQuery,
   PaginatedEmailsResult,
   SaveEmailResult,
@@ -192,5 +193,21 @@ export class EmailService {
       throw AppError.notFound('Email not found', ErrorCode.EMAIL_NOT_FOUND);
     }
     return { deleted: true, id: emailId };
+  }
+
+  /**
+   * Returns folder-wise email counts (total, unread, read) for a mailbox owned by the user.
+   */
+  async getFolderCounts(userId: string, mailboxId: string): Promise<FolderCountDto[]> {
+    await this.mailboxService.assertOwnership(userId, mailboxId);
+    return this.emailRepo.getFolderCounts(mailboxId);
+  }
+
+  /**
+   * Internal service method (no HTTP route) for sync module.
+   * Returns the highest synced IMAP UID for a given mailbox and folder (0 if none).
+   */
+  async getMaxUid(mailboxId: string, folder: string): Promise<number> {
+    return this.emailRepo.getMaxUid(mailboxId, folder);
   }
 }

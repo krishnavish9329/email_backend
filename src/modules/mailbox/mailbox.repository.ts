@@ -38,6 +38,7 @@ export interface IMailboxRepository {
   findByUserAndEmail(userId: string, emailAddress: string): Promise<MailboxRecord | null>;
   update(id: string, userId: string, data: UpdateMailboxRepoData): Promise<MailboxRecord | null>;
   updateStatus(id: string, status: MailboxStatus, lastError: string | null): Promise<MailboxRecord | null>;
+  updateLastSyncAt(id: string): Promise<MailboxRecord | null>;
   deleteByIdAndUserId(id: string, userId: string): Promise<boolean>;
   findVerified(): Promise<MailboxRecord[]>;
 }
@@ -213,6 +214,17 @@ export class PgMailboxRepository implements IMailboxRepository {
        WHERE id = $3
        RETURNING ${MAILBOX_COLUMNS}`,
       [status, lastError, id],
+    );
+    return result.rows[0] ? mapMailboxRow(result.rows[0]) : null;
+  }
+
+  async updateLastSyncAt(id: string): Promise<MailboxRecord | null> {
+    const result = await this.pool.query<MailboxRow>(
+      `UPDATE mailboxes
+       SET last_sync_at = NOW(), last_error = NULL, updated_at = NOW()
+       WHERE id = $1
+       RETURNING ${MAILBOX_COLUMNS}`,
+      [id],
     );
     return result.rows[0] ? mapMailboxRow(result.rows[0]) : null;
   }
