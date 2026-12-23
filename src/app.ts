@@ -50,9 +50,25 @@ export function createApp(): Express {
   app.set('trust proxy', 1);
   app.use(requestIdMiddleware);
   app.use(helmet());
+  const allowedOrigins = new Set<string>([
+    env.FRONTEND_URL.replace(/\/+$/, ''),
+    ...env.CORS_ORIGINS,
+  ]);
+
   app.use(
     cors({
-      origin: env.FRONTEND_URL,
+      origin: (origin, callback) => {
+        if (!origin) {
+          callback(null, true);
+          return;
+        }
+        const normalized = origin.replace(/\/+$/, '');
+        if (allowedOrigins.has(normalized)) {
+          callback(null, true);
+          return;
+        }
+        callback(AppError.forbidden('Origin not allowed by CORS', ErrorCode.FORBIDDEN));
+      },
       credentials: true,
       exposedHeaders: [CUSTOM_INFO_HEADER, REQUEST_ID_HEADER],
     }),
