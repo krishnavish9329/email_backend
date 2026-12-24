@@ -68,8 +68,7 @@ describe('RegisterService', () => {
       expect(res.message).toContain('registration verification link');
       expect(res.token).toBeTruthy();
       expect(registerRepo.createRegistration).toHaveBeenCalledTimes(1);
-      // TEMP: mailer commented out while email verification is disabled
-      // expect(mailer.sendRegistrationLink).toHaveBeenCalledTimes(1);
+      expect(mailer.sendRegistrationLink).toHaveBeenCalledTimes(1);
     });
 
     it('returns generic message without creating registration if user exists (anti-enumeration)', async () => {
@@ -174,8 +173,7 @@ describe('RegisterService', () => {
       expect(res.message).toContain('OTP');
       expect(res.otp).toMatch(/^\d{6}$/);
       expect(registerRepo.saveProfileAndOtp).toHaveBeenCalledTimes(1);
-      // TEMP: mailer commented out while email verification is disabled
-      // expect(mailer.sendRegistrationOtp).toHaveBeenCalledTimes(1);
+      expect(mailer.sendRegistrationOtp).toHaveBeenCalledTimes(1);
     });
   });
 

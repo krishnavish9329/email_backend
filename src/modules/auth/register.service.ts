@@ -11,8 +11,7 @@ import {
   REGISTRATION_OTP_TTL_MS,
   RegistrationStatusEnum,
 } from '../../config/constants';
-// TEMP: disabled while email verification is commented out
-// import { env } from '../../config/env';
+import { env } from '../../config/env';
 import {
   RegisterProfileInput,
   RegisterResendLinkInput,
@@ -26,8 +25,7 @@ import { IRegisterRepository } from './register.repository';
 export class RegisterService {
   constructor(
     private readonly registerRepo: IRegisterRepository,
-    // TEMP: unused while email verification is commented out (keep param for DI compatibility)
-    _mailer: SystemMailer,
+    private readonly mailer: SystemMailer,
   ) {}
 
   /**
@@ -58,14 +56,13 @@ export class RegisterService {
         linkExpiresAt,
       });
 
-      // TEMP: email verification commented out so users can register without SMTP
-      // const link = `${env.FRONTEND_URL}/register/complete?token=${rawToken}`;
-      // await this.mailer.sendRegistrationLink(input.email, input.username, link);
+      const link = `${env.FRONTEND_URL}/register/complete?token=${rawToken}`;
+      await this.mailer.sendRegistrationLink(input.email, input.username, link);
     }
 
     return {
       message: 'If the details are eligible, a registration verification link has been sent to your email.',
-      ...(rawToken ? { token: rawToken } : {}),
+      ...(rawToken && env.NODE_ENV !== 'production' ? { token: rawToken } : {}),
     };
   }
 
@@ -83,14 +80,13 @@ export class RegisterService {
       const linkExpiresAt = new Date(Date.now() + REGISTRATION_LINK_TTL_MS);
 
       await this.registerRepo.updateLinkToken(existing.id, linkTokenHash, linkExpiresAt);
-      // TEMP: email verification commented out so users can register without SMTP
-      // const link = `${env.FRONTEND_URL}/register/complete?token=${rawToken}`;
-      // await this.mailer.sendRegistrationLink(existing.email, existing.username, link);
+      const link = `${env.FRONTEND_URL}/register/complete?token=${rawToken}`;
+      await this.mailer.sendRegistrationLink(existing.email, existing.username, link);
     }
 
     return {
       message: 'If an incomplete registration exists, a new verification link has been sent.',
-      ...(rawToken ? { token: rawToken } : {}),
+      ...(rawToken && env.NODE_ENV !== 'production' ? { token: rawToken } : {}),
     };
   }
 
@@ -162,12 +158,11 @@ export class RegisterService {
       otpSentAt: now,
     });
 
-    // TEMP: email OTP sending commented out so users can register without SMTP
-    // await this.mailer.sendRegistrationOtp(registration.email, input.firstName, otp);
+    await this.mailer.sendRegistrationOtp(registration.email, input.firstName, otp);
 
     return {
       message: 'Verification OTP has been sent to your email.',
-      otp,
+      ...(env.NODE_ENV !== 'production' ? { otp } : {}),
     };
   }
 
