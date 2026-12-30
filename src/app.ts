@@ -43,6 +43,9 @@ import { EmailService } from './modules/email/email.service';
 import { SyncController } from './modules/sync/sync.controller';
 import { createSyncRouter } from './modules/sync/sync.routes';
 import { SyncService } from './modules/sync/sync.service';
+import { SmtpController } from './modules/smtp/smtp.controller';
+import { createSmtpRouter } from './modules/smtp/smtp.routes';
+import { SmtpService } from './modules/smtp/smtp.service';
 
 export function createApp(): Express {
   const app = express();
@@ -154,6 +157,12 @@ export function createApp(): Express {
   const syncController = new SyncController(syncService);
   const syncRouter = createSyncRouter(syncController, tokenService);
   app.use('/', syncRouter);
+
+  // Dependency wiring for SMTP module
+  const smtpService = new SmtpService(mailboxService, providerService, emailService);
+  const smtpController = new SmtpController(smtpService);
+  const smtpRouter = createSmtpRouter(smtpController, tokenService);
+  app.use('/', smtpRouter);
 
   // Backward-compatible alias for login endpoint
   app.post(

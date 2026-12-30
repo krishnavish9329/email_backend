@@ -55,4 +55,7 @@ export enum ErrorCode {
 
   // Sync
   SYNC_FAILED = 'SYNC_FAILED',
+
+  // SMTP
+  SMTP_SEND_FAILED = 'SMTP_SEND_FAILED',
 }

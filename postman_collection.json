@@ -721,6 +721,32 @@
           }
         }
       ]
+    },
+    {
+      "name": "6. Send Email (SMTP)",
+      "description": "Send emails from a verified mailbox supporting To, CC, and BCC (JWT required).",
+      "item": [
+        {
+          "name": "6.1 Send Email (To, CC, BCC)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{accessToken}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"to\": [\n    { \"name\": \"Recipient One\", \"address\": \"recipient@example.com\" }\n  ],\n  \"cc\": [\n    \"cc.user@example.com\"\n  ],\n  \"bcc\": [\n    \"bcc.user@example.com\"\n  ],\n  \"subject\": \"Hello from MailHub SMTP\",\n  \"text\": \"This is a plain text message sent via Gmail SMTP.\",\n  \"html\": \"<p>This is an <strong>HTML</strong> message sent via Gmail SMTP.</p>\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/mailboxes/{{mailboxId}}/send",
+              "host": ["{{baseUrl}}"],
+              "path": ["mailboxes", "{{mailboxId}}", "send"]
+            },
+            "description": "Sends an email using the verified mailbox's Gmail SMTP settings (supports To, CC, and BCC) and stores a local copy in the SENT folder."
+          }
+        }
+      ]
     }
   ]
 }

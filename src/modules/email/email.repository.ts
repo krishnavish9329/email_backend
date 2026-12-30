@@ -363,7 +363,7 @@ export class PgEmailRepository implements IEmailRepository {
     const result = await this.pool.query<{ max_uid: number | null }>(
       `SELECT MAX(uid)::int AS max_uid
        FROM emails
-       WHERE mailbox_id = $1 AND folder = $2`,
+       WHERE mailbox_id = $1 AND folder = $2 AND uid > 0`,
       [mailboxId, folder],
     );
     return result.rows[0]?.max_uid ?? 0;
